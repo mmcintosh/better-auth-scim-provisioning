@@ -13,6 +13,7 @@ import { AUDIT_MODEL, AUDIT_PAGE_MAX } from "./audit";
 import {
 	type Adapter,
 	DECOMMISSION_MODEL,
+	followingTransactions,
 	PURGE_CONFIRM_ABOVE,
 	GROUP_LINK_MODEL,
 	type GroupRef,
@@ -979,10 +980,13 @@ export function scimProvisioning(options: ScimProvisioningOptions) {
 				throw new Error(
 					"[scim] registry needs Better Auth's organization plugin: every stored target belongs to an organization",
 				);
+			const { adapter, within } = followingTransactions(
+				ctx.adapter as unknown as Adapter,
+			);
 			const source = options.registry
 				? registrySource(
 						options.targets,
-						ctx.adapter as unknown as Adapter,
+						adapter,
 						ctx.secretConfig,
 						options.registry,
 						ctx.logger,
@@ -990,15 +994,9 @@ export function scimProvisioning(options: ScimProvisioningOptions) {
 					)
 				: staticTargets(options.targets);
 			const s: State = {
-				box: outbox(
-					options,
-					ctx.adapter as unknown as Adapter,
-					ctx.logger,
-					source,
-					userFields,
-				),
+				box: outbox(options, adapter, ctx.logger, source, userFields),
 				source,
-				adapter: ctx.adapter as unknown as Adapter,
+				adapter,
 				background: (p) =>
 					ctx.runInBackground(
 						p.catch((e) => ctx.logger.error("[scim] delivery failed", e)),
@@ -1026,14 +1024,17 @@ export function scimProvisioning(options: ScimProvisioningOptions) {
 								// A user's groups at each target, noted just before the delete: SQL databases delete
 								// the member rows with the user, so after it their groups can't be found, and the
 								// user would stay in them at the app.
+								// From Better Auth 1.7.28 it runs inside the delete's transaction, so it reads through it.
 								before: async (user: { id: string }) => {
 									try {
 										const byTarget = new Map<string, GroupRef[]>();
-										for (const t of (await relevantFor(s, [user.id])).get(
-											user.id,
-										) ?? [])
-											if (box.hasGroups(t))
-												byTarget.set(t.id, await box.groupsOf(t, user.id));
+										await within(async () => {
+											for (const t of (await relevantFor(s, [user.id])).get(
+												user.id,
+											) ?? [])
+												if (box.hasGroups(t))
+													byTarget.set(t.id, await box.groupsOf(t, user.id));
+										});
 										// Taken by delete.after; a delete stopped after this (another hook, a rollback)
 										// leaves it behind, so old notes are dropped here.
 										for (const [id, note] of deleting)

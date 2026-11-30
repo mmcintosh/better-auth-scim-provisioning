@@ -8,6 +8,7 @@
 //
 // A link is written before an account is created at the app (remoteId empty: "pending"), so an
 // account whose create reply was lost can still be found, and undone, later.
+import { getCurrentAdapter } from "better-auth";
 import { auditLog } from "./audit";
 import {
 	attributeFields,
@@ -72,6 +73,47 @@ export interface Adapter {
 	}): Promise<number>;
 	deleteMany(a: { model: string; where: Where[] }): Promise<number>;
 	count(a: { model: string; where?: Where[] }): Promise<number>;
+}
+
+// Better Auth runs a user's delete.before inside its transaction (from 1.7.28). What that hook reads
+// has to go through the transaction: on a database with one connection (SQLite) a read outside it
+// waits for the transaction to end, which waits for the hook. Better Auth keeps the current adapter
+// in a store every Better Auth instance in the process shares, so it's followed only while one of
+// this instance's hooks has lent it (`within`); anything else, another instance's adapter or
+// transaction included, gets this instance's own adapter.
+export function followingTransactions(base: Adapter): {
+	adapter: Adapter;
+	within: <T>(fn: () => Promise<T>) => Promise<T>;
+} {
+	const lent = new Map<object, number>();
+	const ambient = () =>
+		getCurrentAdapter(base as never) as unknown as Promise<Adapter>;
+	const current = async () => {
+		const a = await ambient();
+		return lent.has(a) ? a : base;
+	};
+	return {
+		adapter: {
+			create: async (a) => (await current()).create(a),
+			findOne: async (a) => (await current()).findOne(a),
+			findMany: async (a) => (await current()).findMany(a),
+			update: async (a) => (await current()).update(a),
+			updateMany: async (a) => (await current()).updateMany(a),
+			deleteMany: async (a) => (await current()).deleteMany(a),
+			count: async (a) => (await current()).count(a),
+		},
+		within: async (fn) => {
+			const a = await ambient();
+			lent.set(a, (lent.get(a) ?? 0) + 1);
+			try {
+				return await fn();
+			} finally {
+				const n = (lent.get(a) ?? 1) - 1;
+				if (n) lent.set(a, n);
+				else lent.delete(a);
+			}
+		},
+	};
 }
 
 export interface Job {
