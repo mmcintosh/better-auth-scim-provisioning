@@ -980,7 +980,9 @@ export function scimProvisioning(options: ScimProvisioningOptions) {
 				throw new Error(
 					"[scim] registry needs Better Auth's organization plugin: every stored target belongs to an organization",
 				);
-			const adapter = followingTransactions(ctx.adapter as unknown as Adapter);
+			const { adapter, within } = followingTransactions(
+				ctx.adapter as unknown as Adapter,
+			);
 			const source = options.registry
 				? registrySource(
 						options.targets,
@@ -1022,14 +1024,17 @@ export function scimProvisioning(options: ScimProvisioningOptions) {
 								// A user's groups at each target, noted just before the delete: SQL databases delete
 								// the member rows with the user, so after it their groups can't be found, and the
 								// user would stay in them at the app.
+								// From Better Auth 1.7.28 it runs inside the delete's transaction, so it reads through it.
 								before: async (user: { id: string }) => {
 									try {
 										const byTarget = new Map<string, GroupRef[]>();
-										for (const t of (await relevantFor(s, [user.id])).get(
-											user.id,
-										) ?? [])
-											if (box.hasGroups(t))
-												byTarget.set(t.id, await box.groupsOf(t, user.id));
+										await within(async () => {
+											for (const t of (await relevantFor(s, [user.id])).get(
+												user.id,
+											) ?? [])
+												if (box.hasGroups(t))
+													byTarget.set(t.id, await box.groupsOf(t, user.id));
+										});
 										// Taken by delete.after; a delete stopped after this (another hook, a rollback)
 										// leaves it behind, so old notes are dropped here.
 										for (const [id, note] of deleting)
