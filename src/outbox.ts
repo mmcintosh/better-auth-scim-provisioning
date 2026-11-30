@@ -8,6 +8,7 @@
 //
 // A link is written before an account is created at the app (remoteId empty: "pending"), so an
 // account whose create reply was lost can still be found, and undone, later.
+import { getCurrentAdapter } from "better-auth";
 import { auditLog } from "./audit";
 import {
 	attributeFields,
@@ -72,6 +73,24 @@ export interface Adapter {
 	}): Promise<number>;
 	deleteMany(a: { model: string; where: Where[] }): Promise<number>;
 	count(a: { model: string; where?: Where[] }): Promise<number>;
+}
+
+// Better Auth runs some hooks inside its own transaction (from 1.7.28, a user's delete.before).
+// What they read or write has to go through that transaction: on a database with one connection
+// (SQLite) a query outside it waits for the transaction to end, which waits for the hook. Outside
+// a transaction this is the adapter itself.
+export function followingTransactions(base: Adapter): Adapter {
+	const current = () =>
+		getCurrentAdapter(base as never) as unknown as Promise<Adapter>;
+	return {
+		create: async (a) => (await current()).create(a),
+		findOne: async (a) => (await current()).findOne(a),
+		findMany: async (a) => (await current()).findMany(a),
+		update: async (a) => (await current()).update(a),
+		updateMany: async (a) => (await current()).updateMany(a),
+		deleteMany: async (a) => (await current()).deleteMany(a),
+		count: async (a) => (await current()).count(a),
+	};
 }
 
 export interface Job {

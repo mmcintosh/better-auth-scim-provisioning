@@ -10,6 +10,7 @@ All notable changes to this project. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- **Deleting a user no longer hangs on SQLite with Better Auth 1.7.28 or later.** From 1.7.28, Better Auth deletes a user inside a transaction, and runs the hook that notes the user's groups before the delete inside it too. That hook read through the database outside the transaction; SQLite has one connection, so the read waited for the transaction, which waited for the hook, and the delete never finished. What the plugin reads or writes now goes through Better Auth's current transaction when there is one. PostgreSQL and MySQL, which give the read another connection, and D1, which has no transactions, weren't affected.
 - **A `null` in an app's list no longer fails the request.** An app whose list of users or groups, or of a group's members, had a `null` entry in it made finding, listing and group updates throw a TypeError. The change was then retried until it gave up, and the check route said the request couldn't be made. Such entries are now skipped; paging still counts them, as the app does. `check` skips them too.
 - **A large backlog at one target no longer holds up the others.** A run gives no target more than half its batch while others' jobs are due. It looked only at the oldest jobs, four times its batch, though: when one target had more than that queued ahead of the rest (a large organization's first sync, a slow app), every other target's jobs waited, a deactivation among them, until that backlog was nearly gone. A run now looks past a target that already has its share.
 - **A decommission no longer empties a group another target at the same app still uses, when other apps share its id.** An app's ids are its own, so targets at other apps may use the same group id ("5"). The check for another target at the same app read only the first 20 links with that id, and could miss it among them. Every link is now read. The preview's shared counts had the same limit, for accounts too; they now match only the same person's accounts, and read every group link.
@@ -61,7 +62,7 @@ If you added 1.7.0's two audit indexes by hand (`scimProvisioningAuditEvent_targ
 ### Fixed
 
 - **A create answered 202 (RFC 9967) no longer fails the user's job**: RFC 9967 (May 2026) lets an app accept a slow request and do it later, answering 202 with no body, even to a client that didn't ask. A create answered so was taken as "no id" and failed. It's now retried, and a retry of a create of ours that's pending (a 202, or a reply lost) looks for the account or group first, so it's linked, not made twice; an app that says it exists but can't show it yet is asked again. A 202 that gives the new id is taken as made.
-- **Attribute names in any case** (RFC 7643 §2.1): an app answering `resources`, `totalresults`, `ID` and so on was taken as not answering SCIM lists; it's read like any other.
+- **Attribute names in any case** (RFC 7643 section 2.1): an app answering `resources`, `totalresults`, `ID` and so on was taken as not answering SCIM lists; it's read like any other.
 
 ### Added
 
@@ -167,7 +168,7 @@ Enterprise User attributes (employee number, cost center, organization, division
 
 ### Added
 
-- **Enterprise User attributes (`enterprise`)**: employee number, cost center, organization, division, department and manager, read from user fields, sent as SCIM's Enterprise User extension (RFC 7643 §4.3).
+- **Enterprise User attributes (`enterprise`)**: employee number, cost center, organization, division, department and manager, read from user fields, sent as SCIM's Enterprise User extension (RFC 7643 section 4.3).
   - `true` reads the fields of those names (and `managerId`) that your users have; a map names your own fields, and one your users don't have stops the plugin at startup.
   - An empty field clears the attribute at the app: PUT leaves it out, PATCH removes it by path, and an app that refuses such a remove gets the change without it. A user with no values isn't sent the extension.
   - The manager is their id at that app once they're provisioned there. When that changes (appears, goes, a new id, a new address at Google), the reports are queued again by a job of its own, retried if it fails; at an organization's target, only its members.

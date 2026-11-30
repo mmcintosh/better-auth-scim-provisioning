@@ -13,6 +13,7 @@ import { AUDIT_MODEL, AUDIT_PAGE_MAX } from "./audit";
 import {
 	type Adapter,
 	DECOMMISSION_MODEL,
+	followingTransactions,
 	PURGE_CONFIRM_ABOVE,
 	GROUP_LINK_MODEL,
 	type GroupRef,
@@ -979,10 +980,11 @@ export function scimProvisioning(options: ScimProvisioningOptions) {
 				throw new Error(
 					"[scim] registry needs Better Auth's organization plugin: every stored target belongs to an organization",
 				);
+			const adapter = followingTransactions(ctx.adapter as unknown as Adapter);
 			const source = options.registry
 				? registrySource(
 						options.targets,
-						ctx.adapter as unknown as Adapter,
+						adapter,
 						ctx.secretConfig,
 						options.registry,
 						ctx.logger,
@@ -990,15 +992,9 @@ export function scimProvisioning(options: ScimProvisioningOptions) {
 					)
 				: staticTargets(options.targets);
 			const s: State = {
-				box: outbox(
-					options,
-					ctx.adapter as unknown as Adapter,
-					ctx.logger,
-					source,
-					userFields,
-				),
+				box: outbox(options, adapter, ctx.logger, source, userFields),
 				source,
-				adapter: ctx.adapter as unknown as Adapter,
+				adapter,
 				background: (p) =>
 					ctx.runInBackground(
 						p.catch((e) => ctx.logger.error("[scim] delivery failed", e)),
