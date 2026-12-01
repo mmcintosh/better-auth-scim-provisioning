@@ -26,10 +26,14 @@ updates:
       - dependency-name: ip-address
       - dependency-name: http-cache-semantics
       - dependency-name: postcss-selector-parser
-      # GHSA-qxr8-q827-836c (glob 13.0.6, fixed in 14.0.6): even npm 12.2.3 asks for glob ^13.0.6.
-      # Dismissed as tolerable risk 2026-12-01; recheck by 2027-01-06, and drop this when an npm
-      # bundles glob >= 14.0.6.
+      # glob 13.0.6 (GHSA-qxr8-q827-836c, fixed in 14.0.6; GHSA-3g3m-2fjr-6pw4, fixed in 13.0.7),
+      # minimatch 10.2.5 (GHSA-c859-jr93-m5j4, fixed in 11.0.8) and tar 7.5.22 (GHSA-25mm-r35j-6hgm,
+      # fixed in 8.0.0; npm reads only the package tarball the same job builds): npm 12.2.3, the
+      # newest, still bundles them. Dismissed as tolerable risk 2026-12-01; recheck by 2027-01-06,
+      # and drop each when an npm bundles fixed versions.
       - dependency-name: glob
+      - dependency-name: minimatch
+      - dependency-name: tar
   # The Workers example (its own package-lock.json, as a user's app would have).
   - package-ecosystem: npm
     directory: /examples/workers
