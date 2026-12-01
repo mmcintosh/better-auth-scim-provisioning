@@ -4,7 +4,7 @@
       "name": "npm's bundled dependencies (release job)",
       "npm": "npm",
       "because": "they're bundled inside npm, so they can't be updated alone; their alerts are dismissed as tolerable risk.",
-      "takeWhen": "Dependabot proposes the newer npm (it does on its own); check its alerts close. If dependency review flags a bundled package npm changed and no npm fixes it yet, add the GHSA to allow-ghsas in dependencies.yml (it applies repo-wide) and remove it with the npm that does. Once npm bundles glob >= 14.0.6 (GHSA-qxr8-q827-836c, GHSA-3g3m-2fjr-6pw4) and minimatch >= 11.0.8 (GHSA-c859-jr93-m5j4), drop them from the /.github/npm-cli ignore list in dependabot.yml. If no npm does by 2027-01-06, reassess that risk and set a new recheck date there."
+      "takeWhen": "Dependabot proposes the newer npm (it does on its own); check its alerts close. If dependency review flags a bundled package npm changed and no npm fixes it yet, add the GHSA to allow-ghsas in dependencies.yml (it applies repo-wide) and remove it with the npm that does. Once npm bundles glob >= 14.0.6 (GHSA-qxr8-q827-836c, GHSA-3g3m-2fjr-6pw4) minimatch >= 11.0.8 (GHSA-c859-jr93-m5j4) and tar >= 8.0.0 (GHSA-25mm-r35j-6hgm), drop them from the /.github/npm-cli ignore list in dependabot.yml. If no npm does by 2027-01-06, reassess that risk and set a new recheck date there."
     }
   ],
   "monthly": [
