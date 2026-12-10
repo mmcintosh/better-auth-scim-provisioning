@@ -11,7 +11,7 @@ const { accounts, groups, shared } = await auth.api.scimProvisioningDecommission
 await auth.api.scimProvisioningDecommission({ body: { targetId: "app", confirm: accounts } });
 ```
 
-   `shared` says how many of those another target at the same app still uses, so they'll be left on (`{ accounts, groups }`, see below); it's `null` for a target with more than 10,000 accounts, which aren't counted (it takes about 11 queries per 500 accounts). `confirm` is still the whole `accounts`.
+   `shared` says how many of those another target at the same app still uses, so they'll be left on (`{ accounts, groups }`, see below); it's `null` for a target with more than 10,000 accounts, which aren't counted (it takes about 11 queries per 500 accounts, and one for each group). `confirm` is still the whole `accounts`.
 
 4. **Wait for it to complete.** The scheduled run carries it on a page at a time, at the app's pace (see Rate limits under [How it holds up](reliability.md)). It's complete once no account of ours there is active and nothing for the target is queued or failing; it looks again every minute until then. `scimProvisioningStatus` shows it on each target as `decommission`: `{ phase, state, accounts, groups, total, groupsTotal, startedAt, startedBy, completedAt, cancelledAt, estimatedCompletionAt }` (the last at its pace so far, while it runs). `state` is `frozen` (marked, not started), `running`, `blocked` (all that's left is failed or stuck: `scimProvisioningFailures` says why; or the target was pointed at another app since it started, see below), `complete` or `cancelled`. `accounts` is what's still active there. Starting it again while it runs changes nothing but queues its next step at once, should it ever be lost.
 
