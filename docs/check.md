@@ -25,10 +25,10 @@ When the app's ServiceProviderConfig says, the first line also gives how it page
 
 Like the plugin, it sends the token only over https (http only to localhost).
 
-For other auth methods, `--auth auth.json`, a file holding the `auth` object as in the table above (or `{ "auth": { … } }`):
+For other auth methods, `--auth auth.json`, a file holding the `auth` object as in [Targets](targets.md) (or `{ "auth": { … } }`):
 
 ```json
 { "type": "oauth2", "tokenUrl": "https://login.example.com/oauth2/token", "clientId": "…", "clientSecret": "…" }
 ```
 
- From code (an admin page's "test connection"), `checkScimTarget({ url, token | auth })` returns the same results. It creates and deletes a real test user at the app, so a page that runs it should be an admin-only POST, like any action that changes something.
+From code (an admin page's "test connection"), `checkScimTarget({ url, token | auth })` returns the same results. It creates and deletes a real test user at the app, so a page that runs it should be an admin-only POST, like any action that changes something.
