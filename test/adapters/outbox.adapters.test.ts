@@ -122,12 +122,19 @@ const databases: Record<string, () => Promise<Db>> = {
 	async mysql() {
 		const mysql = await import("mysql2/promise");
 		const name = fresh();
-		const admin = await mysql.createConnection(URL_);
+		// The test server has no TLS: mysql2 3.26 and later fetch its public key (which MySQL 8's
+		// default login needs) over a plain connection only if told to.
+		const allowPublicKeyRetrieval = true;
+		const admin = await mysql.createConnection({
+			uri: URL_,
+			allowPublicKeyRetrieval,
+		});
 		await admin.query(`CREATE DATABASE ${name}`);
 		const url = new URL(URL_);
 		url.pathname = `/${name}`;
 		const pool = mysql.createPool({
 			uri: url.toString(),
+			allowPublicKeyRetrieval,
 			connectionLimit: 10,
 			timezone: "Z",
 		});

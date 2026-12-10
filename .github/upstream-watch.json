@@ -4,7 +4,7 @@
       "name": "npm's bundled dependencies (release job)",
       "npm": "npm",
       "because": "they're bundled inside npm, so they can't be updated alone; their alerts are dismissed as tolerable risk.",
-      "takeWhen": "Dependabot proposes the newer npm (it does on its own); check its alerts close. If dependency review flags a bundled package npm changed and no npm fixes it yet, add the GHSA to allow-ghsas in dependencies.yml (it applies repo-wide) and remove it with the npm that does. Drop each of glob, minimatch and tar from the /.github/npm-cli ignore list in dependabot.yml as soon as npm bundles its own fix, whatever the others do: glob >= 14.0.6 (GHSA-qxr8-q827-836c, GHSA-3g3m-2fjr-6pw4), minimatch >= 11.0.8 (GHSA-c859-jr93-m5j4), tar >= 8.0.0 (GHSA-25mm-r35j-6hgm). For any still unfixed on 2027-01-06, reassess that risk and set a new recheck date there."
+      "takeWhen": "Dependabot proposes the newer npm (it does on its own); check its alerts close. If dependency review flags a bundled package npm changed and no npm fixes it yet, add the GHSA to allow-ghsas in dependencies.yml (it applies repo-wide) and remove it with the npm that does. Drop each of glob, minimatch and tar from the /.github/npm-cli ignore list in dependabot.yml as soon as npm bundles its own fix, whatever the others do: glob >= 14.0.6 (GHSA-qxr8-q827-836c, GHSA-3g3m-2fjr-6pw4, GHSA-c6wh-w8c3-cv3g), minimatch >= 11.0.8 (GHSA-c859-jr93-m5j4), tar >= 8.0.2 (GHSA-25mm-r35j-6hgm and the 22 advisories that followed; GHSA-7c32-79xj-j3jp is the one that needs 8.0.2). For any still unfixed on 2027-01-06, reassess that risk and set a new recheck date there."
     }
   ],
   "monthly": [
@@ -17,13 +17,6 @@
       "dependency": "effect",
       "fixedIn": "3.22.1",
       "why": "GHSA-7589-6fvf-x4pw (high, ReDoS in Schema.TemplateLiteral); @prisma/config 7.10.1 pins effect 3.20.0 exactly (Prisma adapter tests only)."
-    },
-    {
-      "selector": "ws@>=8.0.0 <8.23.0",
-      "via": "miniflare@5",
-      "dependency": "ws",
-      "fixedIn": "8.23.0",
-      "why": "GHSA-37g9-w4hg-h9qr (high, memory exhaustion through automatic pong responses); miniflare 5 pins ws 8.21.0 exactly (D1 and Workers tests only). The Workers example has the same override in its package.json: drop both together."
     }
   ]
 }
