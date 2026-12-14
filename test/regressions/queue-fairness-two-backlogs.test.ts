@@ -1,14 +1,20 @@
 // A run shares its batch evenly between the targets with jobs due. Before, each target could take
 // half of it: two targets with large backlogs (two organizations' first syncs, two slow apps) then
 // filled every run, and a third target's jobs, a deactivation among them, waited until one backlog
-// was nearly gone. A run also looked past at most two large backlogs; it now looks past four.
+// was nearly gone. A run also looked past a target only once it had half the batch among the jobs
+// seen: past at most two, never past many smaller backlogs whose jobs came in turn, and past one that
+// could have taken more, beside a paced target, leaving the batch short. It now looks past every
+// target with more due than it got.
 import { expect, it } from "vitest";
 import { type Adapter, outbox, staticTargets } from "../../src/outbox";
 import type { Target } from "../../src/types";
 import { createHost } from "../support/host";
 import { mockScim } from "../support/mock-scim";
 
-async function setup(ids: string[]) {
+async function setup(
+	ids: string[],
+	more: Record<string, Partial<Target>> = {},
+) {
 	const h = await createHost({ targets: [] });
 	const apps = new Map(ids.map((id) => [id, mockScim()]));
 	const targets: Target[] = ids.map((id) => {
@@ -19,7 +25,8 @@ async function setup(ids: string[]) {
 			url: app.url,
 			token: app.token,
 			fetch: app.fetch,
-		};
+			...more[id],
+		} as Target;
 	});
 	const box = outbox(
 		{ targets },
@@ -27,9 +34,13 @@ async function setup(ids: string[]) {
 		{ warn: () => {}, error: () => {} },
 		staticTargets(targets),
 	);
+	let made = 0;
 	const queue = async (id: string, n: number) => {
-		for (let i = 0; i < n; i++)
-			await box.enqueue(id, (await h.user(`${id} ${i}`)).id);
+		for (let i = 0; i < n; i++) {
+			await box.enqueue(id, (await h.user(`${id} ${made++}`)).id);
+			// Each job due after the last, so the order a run sees them in is the order queued.
+			await new Promise((r) => setTimeout(r, 2));
+		}
 	};
 	const sent = (id: string) => apps.get(id)?.users.size;
 	return { box, queue, sent };
@@ -60,3 +71,26 @@ it("a run looks past up to four large backlogs", async () => {
 		1, 1, 1, 1,
 	]);
 });
+
+it("many smaller backlogs, their jobs in turn, don't hide another target", async () => {
+	const ids = ["a", "b", "c", "d", "e", "f", "g", "h", "i"];
+	const { box, queue, sent } = await setup([...ids, "quiet"]);
+	// 90 jobs, more than the 80 a run of 20 looks at; no target has half the batch among them.
+	for (let k = 0; k < 10; k++) for (const id of ids) await queue(id, 1);
+	await queue("quiet", 1);
+	await box.runDue(20);
+	expect(sent("quiet")).toBe(1);
+	expect(ids.reduce((n, id) => n + (sent(id) ?? 0), 0)).toBe(19);
+}, 30_000);
+
+it("a paced target's backlog doesn't leave the batch short", async () => {
+	// Two requests a job: one job a run.
+	const { box, queue, sent } = await setup(["a", "paced"], {
+		paced: { maxRequestsPerMinute: 2 },
+	});
+	await queue("a", 3);
+	await queue("paced", 22);
+	await queue("a", 20);
+	await box.runDue(6);
+	expect([sent("a"), sent("paced")]).toEqual([5, 1]);
+}, 30_000);

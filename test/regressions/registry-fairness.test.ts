@@ -1,5 +1,5 @@
-// With a registry, many organizations' targets share one delivery queue: a scheduled run gives no
-// target more than half its batch while others' jobs are due, stored targets wait at most 30 s for
+// With a registry, many organizations' targets share one delivery queue: a scheduled run shares its
+// batch evenly between the targets with jobs due, stored targets wait at most 30 s for
 // an answer, and an organization's target is queued only for its own organization's teams.
 import { describe, expect, it } from "vitest";
 import { type Adapter, outbox, staticTargets } from "../../src/outbox";
@@ -9,7 +9,7 @@ import { createHost } from "../support/host";
 import { mockScim } from "../support/mock-scim";
 
 describe("registry: sharing the queue", () => {
-	it("one target with most of what's due takes at most half a run; the others' go too", async () => {
+	it("one target with most of what's due takes its share of a run; the others' go too", async () => {
 		const h = await createHost({ targets: [] });
 		const busy = mockScim();
 		const quiet = mockScim();

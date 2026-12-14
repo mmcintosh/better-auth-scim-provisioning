@@ -1026,6 +1026,38 @@ describe("decommissioning a target", () => {
 		expect(await box.sharedCounts("app")).toEqual({ accounts: 1, groups: 0 });
 	}, 60_000);
 
+	it("the preview's shared counts aren't counted past 10,000 groups", async () => {
+		const h = await createHost({ decommission: true, targets: [] });
+		const app = mockScim();
+		const box = outbox(
+			{
+				decommission: true,
+				targets: [
+					{ id: "app", url: app.url, token: app.token, fetch: app.fetch },
+				],
+			},
+			adapterOf(h),
+			quiet,
+		);
+		const org = (await adapterOf(h).create({
+			model: "organization",
+			data: { name: "Acme", slug: "acme", createdAt: new Date() },
+		})) as { id: string };
+		for (let i = 0; i <= 10_000; i++)
+			await adapterOf(h).create({
+				model: "scimProvisioningGroupLink",
+				data: {
+					key: `app:group:g${i}`,
+					targetId: "app",
+					organizationId: org.id,
+					remoteId: `g${i}`,
+					displayName: `g${i}`,
+					syncedAt: new Date(),
+				},
+			});
+		expect(await box.sharedCounts("app")).toBeNull();
+	}, 60_000);
+
 	it("the preview reads group links in batches: 1,000 groups are well within D1's 1,000 queries", async () => {
 		const h = await createHost({ decommission: true, targets: [] });
 		const app = mockScim();

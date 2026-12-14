@@ -1,5 +1,5 @@
-// A run gives no target more than half its batch while others' jobs are due, even when one target's
-// backlog is larger than all a run looks at (four times its batch). Before, the run looked only at
+// A run shares its batch with the other targets' jobs due, even when one target's backlog is larger
+// than all a run looks at (four times its batch). Before, the run looked only at
 // the oldest jobs: a large organization's resync then held every other target's jobs, a
 // deactivation among them, until its backlog was nearly gone.
 import { expect, it } from "vitest";

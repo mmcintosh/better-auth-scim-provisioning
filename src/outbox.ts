@@ -164,10 +164,10 @@ const RELEASED = new Date("2000-01-01T00:00:00.000Z");
 export const PAUSED_UNTIL = new Date("2999-01-01T00:00:00.000Z");
 /** A stored target whose credentials can't be read: its jobs are tried again this often (no attempt counted), so they go once it's fixed. */
 export const UNREADABLE_RETRY_MS = 15 * 60_000;
-/** A target with this share of a run's batch among the jobs a run looked at is looked past, for others' jobs due after its. */
-const PER_TARGET_SHARE = 0.5;
-/** How many times a run looks for due jobs, each time past the targets that already have their share: up to four large backlogs. */
+/** How many times a run looks for due jobs, each time past the targets that already have their share. */
 const DUE_LOOKS = 5;
+/** Targets a run looks past at most: each is a bound parameter, and D1 allows 100 a query. */
+const PAST_MAX = 90;
 /**
  * How long after the plugin disables or deletes an Entra ID user its job comes back to check that
  * Graph has it so: Graph's replicas can drop a write made seconds after another to the same user.
@@ -1937,7 +1937,7 @@ export function outbox(
 		});
 
 	/**
-	 * Deliver the jobs that are due, oldest first, `concurrency` at a time (default 4): one at a
+	 * Deliver the jobs that are due (see dueJobs), `concurrency` at a time (default 4): one at a
 	 * time was the bottleneck at scale (about 0.7 s a user on Workers and D1). Each job's
 	 * lease still keeps two deliveries for one user apart.
 	 */
@@ -1972,16 +1972,15 @@ export function outbox(
 
 	/**
 	 * The jobs a run delivers. A few times the batch is looked at, and the batch is shared evenly
-	 * between the targets with jobs due (see fairShare): if one or two have most of what's due (a
-	 * slow app, a large organization just queued), the others' go too. A paced target
+	 * between the targets with jobs due (see fairShare): if some have most of what's due (a slow
+	 * app, a large organization just queued), the others' go too. A paced target
 	 * (maxRequestsPerMinute) takes about a minute's worth (two requests a job): more would only wait
-	 * their turn, holding up the run. A frozen one takes none. When what was looked at is full and
-	 * some targets have their share of it, it looks again past them, up to DUE_LOOKS times: backlogs
-	 * larger than what's looked at can't hold up the rest.
+	 * their turn, holding up the run. A frozen one takes none. When what was looked at is full, it
+	 * looks again past the targets that have more of it than they got, up to DUE_LOOKS times: their
+	 * backlogs can't hold up the rest, nor leave the batch short.
 	 */
 	async function dueJobs(limit: number, targetId?: string): Promise<Job[]> {
 		const window = targetId === undefined ? limit * 4 : limit;
-		const cap = Math.max(1, Math.floor(limit * PER_TARGET_SHARE));
 		const paces = new Map<string, number>();
 		const looked = new Set<string>();
 		const found = new Map<string, Job>();
@@ -2033,14 +2032,20 @@ export function outbox(
 				pass >= DUE_LOOKS - 1
 			)
 				return due;
+			const taken = new Map<string, number>();
+			for (const j of due)
+				taken.set(j.targetId, (taken.get(j.targetId) ?? 0) + 1);
+			// Every place went to another target: one found further on, its jobs newer, would get none.
+			if (taken.size >= limit) return due;
 			const queued = new Map<string, number>();
 			for (const j of all)
 				queued.set(j.targetId, (queued.get(j.targetId) ?? 0) + 1);
-			// Targets with their share (or pace) of what was seen: others' may be due past them.
+			// Targets that have more of what was seen than they got (their share, or pace, is used up):
+			// others' may be due past them.
 			const full = [...queued]
-				.filter(([id, n]) => !past.includes(id) && n >= (paces.get(id) ?? cap))
+				.filter(([id, n]) => !past.includes(id) && n > (taken.get(id) ?? 0))
 				.map(([id]) => id);
-			if (full.length === 0) return due;
+			if (full.length === 0 || past.length + full.length > PAST_MAX) return due;
 			past.push(...full);
 		}
 	}

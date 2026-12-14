@@ -879,7 +879,9 @@ describe.skipIf(!KIND || (!URL_ && KIND !== "d1"))(
 			expect(await box.cancelDecommission("app", "server")).toBe(false);
 		});
 
-		it("a preview's shared groups, read a batch at a time (in on remote ids, key ranges)", async () => {
+		it("a preview's shared groups, read a batch at a time (in on remote ids, key ranges)", {
+			timeout: 60_000,
+		}, async () => {
 			const h = await host({ decommission: true, targets: [] });
 			const app = mockScim();
 			const at = (id: string) => ({
@@ -911,6 +913,8 @@ describe.skipIf(!KIND || (!URL_ && KIND !== "d1"))(
 					},
 				});
 			for (const g of ["g1", "g2", "g3"]) await group("app", g);
+			// Other apps' groups with the same id, their keys before app2's: it's on the second page.
+			for (let i = 0; i < 510; i++) await group(`a${i}`, "g1");
 			await group("app2", "g1"); // the same app's: left on
 			await group("elsewhere", "g2"); // another app's: not
 			expect(await box.sharedCounts("app")).toEqual({
