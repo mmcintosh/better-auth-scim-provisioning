@@ -4,6 +4,11 @@ All notable changes to this project. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Fixed
+
+- **Large backlogs at two or more targets no longer hold up the rest.** A run gave each target up to half its batch, so two targets with large backlogs (two organizations' first syncs, two slow apps) filled every run between them, and a third target's jobs, a deactivation among them, waited until one backlog was nearly gone. A run now shares its batch evenly between the targets with jobs due, and looks past up to four large backlogs to find the others, not two. Alone, a target still fills the batch.
+- **A decommission's preview takes a few queries for its groups, not one each.** Since 1.8.3, `preview: true` read the links of each group separately, so a target with around 1,000 groups went past D1's 1,000 queries an invocation. They're now read 50 groups at a time, about 11 queries per 500 groups, as for accounts; `shared` is `null` past 10,000 groups, as past 10,000 accounts.
+
 ## [1.8.3] - 2026-12-10
 
 Deleting a user no longer hangs on SQLite with Better Auth 1.7.28 or later, and a large backlog at one app no longer holds up the others.

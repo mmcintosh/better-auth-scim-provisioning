@@ -164,8 +164,10 @@ const RELEASED = new Date("2000-01-01T00:00:00.000Z");
 export const PAUSED_UNTIL = new Date("2999-01-01T00:00:00.000Z");
 /** A stored target whose credentials can't be read: its jobs are tried again this often (no attempt counted), so they go once it's fixed. */
 export const UNREADABLE_RETRY_MS = 15 * 60_000;
-/** Jobs one target may take of a scheduled run's batch, while others' are due: so one slow app can't hold up the rest. */
+/** A target with this share of a run's batch among the jobs a run looked at is looked past, for others' jobs due after its. */
 const PER_TARGET_SHARE = 0.5;
+/** How many times a run looks for due jobs, each time past the targets that already have their share: up to four large backlogs. */
+const DUE_LOOKS = 5;
 /**
  * How long after the plugin disables or deletes an Entra ID user its job comes back to check that
  * Graph has it so: Graph's replicas can drop a write made seconds after another to the same user.
@@ -275,7 +277,7 @@ const SWEEP_MS = 60_000;
  * queries (D1 allows 1,000 an invocation, and the run's deliveries need theirs).
  */
 const DECOMMISSION_PAGE = 50;
-/** A preview counts the accounts another target at the same app shares only up to this many accounts (a page of 500 is about 11 queries). */
+/** A preview counts what another target at the same app shares only up to this many accounts, and as many groups (a page of 500 is about 11 queries). */
 const SHARED_SCAN_MAX = 10_000;
 /** A Retry-After of 0 (or a date past) still waits this long, so a target that keeps answering 429 isn't asked every run. */
 const MIN_RATE_LIMIT_WAIT_MS = 10_000;
@@ -1969,12 +1971,13 @@ export function outbox(
 	}
 
 	/**
-	 * The jobs a run delivers. A few times the batch is looked at, so that if one target has most of
-	 * what's due (a slow app, a large organization just queued), it takes at most half the batch and
-	 * the others' go too. A paced target (maxRequestsPerMinute) takes about a minute's worth (two
-	 * requests a job): more would only wait their turn, holding up the run. A frozen one takes none.
-	 * When what was looked at is full and some targets have their share of it, it looks again past
-	 * them: a backlog larger than what's looked at can't hold up the rest.
+	 * The jobs a run delivers. A few times the batch is looked at, and the batch is shared evenly
+	 * between the targets with jobs due (see fairShare): if one or two have most of what's due (a
+	 * slow app, a large organization just queued), the others' go too. A paced target
+	 * (maxRequestsPerMinute) takes about a minute's worth (two requests a job): more would only wait
+	 * their turn, holding up the run. A frozen one takes none. When what was looked at is full and
+	 * some targets have their share of it, it looks again past them, up to DUE_LOOKS times: backlogs
+	 * larger than what's looked at can't hold up the rest.
 	 */
 	async function dueJobs(limit: number, targetId?: string): Promise<Job[]> {
 		const window = targetId === undefined ? limit * 4 : limit;
@@ -2024,7 +2027,11 @@ export function outbox(
 			);
 			const due = fairShare(all, limit, paces);
 			// Everything due was seen, or this is the last look.
-			if (targetId !== undefined || page.length < window || pass >= 2)
+			if (
+				targetId !== undefined ||
+				page.length < window ||
+				pass >= DUE_LOOKS - 1
+			)
 				return due;
 			const queued = new Map<string, number>();
 			for (const j of all)
@@ -2039,28 +2046,36 @@ export function outbox(
 	}
 
 	/**
-	 * Up to `limit` jobs, oldest first, no target taking more than its share while others' wait; the
-	 * rest of the batch fills from what's left. A paced target never takes more than its pace.
+	 * Up to `limit` jobs, shared evenly between the targets with jobs due: in turns, each target's
+	 * oldest job not yet taken, the target with the oldest job first. A target alone fills the batch;
+	 * one with a single job due leaves the rest to the others. A paced target never takes more than
+	 * its pace.
 	 */
 	function fairShare(
 		jobs: Job[],
 		limit: number,
 		paces: ReadonlyMap<string, number> = new Map(),
 	): Job[] {
-		const cap = Math.max(1, Math.floor(limit * PER_TARGET_SHARE));
-		const taken = new Map<string, number>();
-		const picked: Job[] = [];
-		const skipped: Job[] = [];
+		// Each target's jobs, oldest first (jobs is), in the order of their oldest.
+		const queues = new Map<string, Job[]>();
 		for (const j of jobs) {
-			const n = taken.get(j.targetId) ?? 0;
-			const pace = paces.get(j.targetId);
-			if (pace !== undefined && n >= pace) continue;
-			if (n < Math.min(cap, pace ?? cap) && picked.length < limit)
-				picked.push(j);
-			else skipped.push(j);
-			taken.set(j.targetId, n + 1);
+			const queue = queues.get(j.targetId) ?? [];
+			if (queue.length < (paces.get(j.targetId) ?? limit)) queue.push(j);
+			queues.set(j.targetId, queue);
 		}
-		return [...picked, ...skipped].slice(0, limit);
+		const picked: Job[] = [];
+		for (let turn = 0; picked.length < limit; turn++) {
+			let more = false;
+			for (const queue of queues.values()) {
+				const j = queue[turn];
+				if (!j) continue;
+				more = true;
+				picked.push(j);
+				if (picked.length >= limit) break;
+			}
+			if (!more) break;
+		}
+		return picked;
 	}
 
 	/** Deliver (target, user) now if due, e.g. right after enqueue. */
@@ -3594,8 +3609,8 @@ export function outbox(
 
 	/**
 	 * Of what decommissionCounts counts, how much another target at the same app still uses, and so
-	 * is left there (see sharedWith): for a preview. Null past SHARED_SCAN_MAX accounts (not
-	 * counted), or for a target that can't be built.
+	 * is left there (see sharedWith): for a preview. Null past SHARED_SCAN_MAX accounts or groups
+	 * (not counted), or for a target that can't be built.
 	 */
 	async function sharedCounts(
 		targetId: string,
@@ -3609,7 +3624,9 @@ export function outbox(
 			(await adapter.count({
 				model: LINK_MODEL,
 				where: purge ? [t] : [t, { field: "active", value: true }],
-			})) > SHARED_SCAN_MAX
+			})) > SHARED_SCAN_MAX ||
+			(await adapter.count({ model: GROUP_LINK_MODEL, where: [t] })) >
+				SHARED_SCAN_MAX
 		)
 			return null;
 		const used = new Map<string, Promise<boolean>>();
@@ -3685,14 +3702,42 @@ export function outbox(
 			})) as GroupLink[];
 			full = page.length >= PAGE;
 			after = page[page.length - 1]?.key ?? after;
-			// As the decommission itself decides: every link with the group's remote id.
-			for (const g of page)
-				if (
-					g.targetId === targetId &&
-					g.remoteId &&
-					(await groupSharedWith(target, g.remoteId, stillUsedOnce))
-				)
-					groups++;
+			const mine = page.filter((g) => g.targetId === targetId && g.remoteId);
+			for (let i = 0; i < mine.length; i += IN_BATCH) {
+				const ids = [
+					...new Set(mine.slice(i, i + IN_BATCH).map((g) => g.remoteId)),
+				];
+				// As the decommission itself decides (groupSharedWith): every link with the group's
+				// remote id, read for a batch of groups at a time.
+				const holders = new Map<string, Set<string>>();
+				for (let from: string | null = null, more = true; more; ) {
+					const where: Where[] = [
+						{ field: "remoteId", value: ids, operator: "in" },
+					];
+					if (from !== null)
+						where.push({ field: "key", value: from, operator: "gt" });
+					const links = (await adapter.findMany({
+						model: GROUP_LINK_MODEL,
+						where,
+						limit: PAGE,
+						sortBy: { field: "key", direction: "asc" },
+					})) as GroupLink[];
+					more = links.length >= PAGE;
+					from = links[links.length - 1]?.key ?? from;
+					for (const l of links) {
+						if (!ids.includes(l.remoteId) || l.targetId === targetId) continue;
+						const set = holders.get(l.remoteId) ?? new Set<string>();
+						set.add(l.targetId);
+						holders.set(l.remoteId, set);
+					}
+				}
+				for (const g of mine.slice(i, i + IN_BATCH))
+					for (const other of holders.get(g.remoteId) ?? [])
+						if (await stillUsedOnce(other)) {
+							groups++;
+							break;
+						}
+			}
 		}
 		return { accounts, groups };
 	}

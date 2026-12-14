@@ -879,6 +879,45 @@ describe.skipIf(!KIND || (!URL_ && KIND !== "d1"))(
 			expect(await box.cancelDecommission("app", "server")).toBe(false);
 		});
 
+		it("a preview's shared groups, read a batch at a time (in on remote ids, key ranges)", async () => {
+			const h = await host({ decommission: true, targets: [] });
+			const app = mockScim();
+			const at = (id: string) => ({
+				id,
+				url: app.url,
+				token: app.token,
+				fetch: app.fetch,
+			});
+			const adapter = h.ctx.adapter as unknown as Adapter;
+			const box = outbox(
+				{ decommission: true, targets: [at("app"), at("app2")] },
+				adapter,
+				{ warn() {}, error() {} },
+			);
+			const org = await h.ctx.adapter.create<{ id: string }>({
+				model: "organization",
+				data: { name: "Acme", slug: "acme", createdAt: new Date() },
+			});
+			const group = (targetId: string, remoteId: string) =>
+				h.ctx.adapter.create({
+					model: "scimProvisioningGroupLink",
+					data: {
+						key: `${targetId}:group:${remoteId}`,
+						targetId,
+						organizationId: org.id,
+						remoteId,
+						displayName: remoteId,
+						syncedAt: new Date(),
+					},
+				});
+			for (const g of ["g1", "g2", "g3"]) await group("app", g);
+			await group("app2", "g1"); // the same app's: left on
+			await group("elsewhere", "g2"); // another app's: not
+			expect(await box.sharedCounts("app")).toEqual({
+				accounts: 0,
+				groups: 1,
+			});
+		});
 		it("a decommission over several pages, and a cancel's restore walk (key ranges, in on keys)", async () => {
 			const h = await host({ decommission: true });
 			for (const name of ["Ada Lovelace", "Bo Bell", "Cy Young"])
