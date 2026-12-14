@@ -1976,8 +1976,8 @@ export function outbox(
 	 * app, a large organization just queued), the others' go too. A paced target
 	 * (maxRequestsPerMinute) takes about a minute's worth (two requests a job): more would only wait
 	 * their turn, holding up the run. A frozen one takes none. When what was looked at is full, it
-	 * looks again past the targets that have more of it than they got, up to DUE_LOOKS times: their
-	 * backlogs can't hold up the rest, nor leave the batch short.
+	 * looks again past the targets that have more of it than they got, up to DUE_LOOKS times and past
+	 * PAST_MAX targets at most: their backlogs can't hold up the rest, nor leave the batch short.
 	 */
 	async function dueJobs(limit: number, targetId?: string): Promise<Job[]> {
 		const window = targetId === undefined ? limit * 4 : limit;
@@ -2045,8 +2045,10 @@ export function outbox(
 			const full = [...queued]
 				.filter(([id, n]) => !past.includes(id) && n > (taken.get(id) ?? 0))
 				.map(([id]) => id);
-			if (full.length === 0 || past.length + full.length > PAST_MAX) return due;
-			past.push(...full);
+			// As many as the query can bind, oldest first; the rest wait for a later look or run.
+			const room = PAST_MAX - past.length;
+			if (full.length === 0 || room <= 0) return due;
+			past.push(...full.slice(0, room));
 		}
 	}
 

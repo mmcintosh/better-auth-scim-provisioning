@@ -14,8 +14,9 @@ import { mockScim } from "../support/mock-scim";
 async function setup(
 	ids: string[],
 	more: Record<string, Partial<Target>> = {},
+	options: { decommission?: boolean } = {},
 ) {
-	const h = await createHost({ targets: [] });
+	const h = await createHost({ targets: [], ...options });
 	const apps = new Map(ids.map((id) => [id, mockScim()]));
 	const targets: Target[] = ids.map((id) => {
 		const app = apps.get(id) as ReturnType<typeof mockScim>;
@@ -29,7 +30,7 @@ async function setup(
 		} as Target;
 	});
 	const box = outbox(
-		{ targets },
+		{ targets, ...options },
 		h.ctx.adapter as unknown as Adapter,
 		{ warn: () => {}, error: () => {} },
 		staticTargets(targets),
@@ -93,4 +94,21 @@ it("a paced target's backlog doesn't leave the batch short", async () => {
 	await queue("a", 20);
 	await box.runDue(6);
 	expect([sent("a"), sent("paced")]).toEqual([5, 1]);
+}, 30_000);
+
+it("past more targets than a query can bind, a run looks past as many as it can", async () => {
+	// 95 targets frozen for a decommission (their jobs wait), each with a job due, the first with
+	// 109 more: the 200 a run of 50 looks at are all theirs, and a query binds 90 of them at most.
+	const frozen = Array.from({ length: 95 }, (_, i) => `frozen${i}`);
+	const { box, queue, sent } = await setup(
+		[...frozen, "live"],
+		Object.fromEntries(frozen.map((id) => [id, { decommission: true }])),
+		{ decommission: true },
+	);
+	for (const id of frozen) await box.enqueue(id, `${id}-user`);
+	for (let i = 0; i < 109; i++) await box.enqueue("frozen0", `more-${i}`);
+	await new Promise((r) => setTimeout(r, 2));
+	await queue("live", 1);
+	await box.runDue(50);
+	expect(sent("live")).toBe(1);
 }, 30_000);
