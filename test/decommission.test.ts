@@ -1026,6 +1026,115 @@ describe("decommissioning a target", () => {
 		expect(await box.sharedCounts("app")).toEqual({ accounts: 1, groups: 0 });
 	}, 60_000);
 
+	it("the preview's shared counts aren't counted past 10,000 groups", async () => {
+		const h = await createHost({ decommission: true, targets: [] });
+		const app = mockScim();
+		const box = outbox(
+			{
+				decommission: true,
+				targets: [
+					{ id: "app", url: app.url, token: app.token, fetch: app.fetch },
+				],
+			},
+			adapterOf(h),
+			quiet,
+		);
+		const org = (await adapterOf(h).create({
+			model: "organization",
+			data: { name: "Acme", slug: "acme", createdAt: new Date() },
+		})) as { id: string };
+		for (let i = 0; i <= 10_000; i++)
+			await adapterOf(h).create({
+				model: "scimProvisioningGroupLink",
+				data: {
+					key: `app:group:g${i}`,
+					targetId: "app",
+					organizationId: org.id,
+					remoteId: `g${i}`,
+					displayName: `g${i}`,
+					syncedAt: new Date(),
+				},
+			});
+		expect(await box.sharedCounts("app")).toBeNull();
+	}, 60_000);
+
+	it("the preview reads group links in batches: 1,000 groups are well within D1's 1,000 queries", async () => {
+		const h = await createHost({ decommission: true, targets: [] });
+		const app = mockScim();
+		const at = (id: string) => ({
+			id,
+			url: app.url,
+			token: app.token,
+			fetch: app.fetch,
+		});
+		const org = (await adapterOf(h).create({
+			model: "organization",
+			data: { name: "Acme", slug: "acme", createdAt: new Date() },
+		})) as { id: string };
+		const group = (targetId: string, remoteId: string) =>
+			adapterOf(h).create({
+				model: "scimProvisioningGroupLink",
+				data: {
+					key: `${targetId}:group:${remoteId}`,
+					targetId,
+					organizationId: org.id,
+					remoteId,
+					displayName: remoteId,
+					syncedAt: new Date(),
+				},
+			});
+		for (let i = 0; i < 1_000; i++) await group("app", `g${i}`);
+		// Every 100th is app2's too (the same app); g5 is also another app's, which doesn't count.
+		for (let i = 0; i < 1_000; i += 100) await group("app2", `g${i}`);
+		await group("elsewhere", "g5");
+		const { adapter, calls } = wrapped(adapterOf(h));
+		const box = outbox(
+			{ decommission: true, targets: [at("app"), at("app2")] },
+			adapter,
+			quiet,
+		);
+		expect(await box.sharedCounts("app")).toEqual({ accounts: 0, groups: 10 });
+		// Two pages of 500, each with 10 batches of 50: before, one query a group.
+		expect(calls.n).toBeLessThan(60);
+	});
+
+	it("the preview reads every link of a batch's groups, past a page of them", async () => {
+		const h = await createHost({ decommission: true, targets: [] });
+		const app = mockScim();
+		const at = (id: string) => ({
+			id,
+			url: app.url,
+			token: app.token,
+			fetch: app.fetch,
+		});
+		const box = outbox(
+			{ decommission: true, targets: [at("app"), at("app2")] },
+			adapterOf(h),
+			quiet,
+		);
+		const org = (await adapterOf(h).create({
+			model: "organization",
+			data: { name: "Acme", slug: "acme", createdAt: new Date() },
+		})) as { id: string };
+		const group = (targetId: string, remoteId: string) =>
+			adapterOf(h).create({
+				model: "scimProvisioningGroupLink",
+				data: {
+					key: `${targetId}:group:${remoteId}`,
+					targetId,
+					organizationId: org.id,
+					remoteId,
+					displayName: remoteId,
+					syncedAt: new Date(),
+				},
+			});
+		await group("app", "5");
+		// 600 targets at other apps have a group "5" too, their keys before app2's: on the second page.
+		for (let i = 0; i < 600; i++) await group(`a${i}`, "5");
+		await group("app2", "5");
+		expect(await box.sharedCounts("app")).toEqual({ accounts: 0, groups: 1 });
+	});
+
 	it("a step is a page of 50 and about 60 queries (D1 allows 1,000 an invocation)", async () => {
 		const { h } = await marked();
 		for (let i = 0; i < 200; i++)
