@@ -1043,6 +1043,50 @@ describe.skipIf(!KIND || (!URL_ && KIND !== "d1"))(
 			);
 		});
 
+		it("a frozen target's jobs are set aside, not those of one whose id differs only by case (MySQL's collation)", async () => {
+			const h = await host({ decommission: true, targets: [] });
+			const ada = await h.user("Ada Lovelace");
+			const [frozenApp, liveApp] = [mockScim(), mockScim()];
+			const adapter = h.ctx.adapter as unknown as Adapter;
+			const box = outbox(
+				{
+					decommission: true,
+					targets: [
+						{
+							id: "App",
+							url: frozenApp.url,
+							token: frozenApp.token,
+							fetch: frozenApp.fetch,
+							decommission: true,
+						},
+						{
+							id: "app",
+							url: liveApp.url,
+							token: liveApp.token,
+							fetch: liveApp.fetch,
+						},
+					],
+				},
+				adapter,
+				{ warn() {}, error() {} },
+			);
+			for (let i = 0; i < 3; i++) await box.enqueue("App", `f${i}`);
+			await box.enqueue("app", ada.id);
+			expect(await box.runDue(50)).toMatchObject({ done: 1 });
+			expect([frozenApp.users.size, liveApp.users.size]).toEqual([0, 1]);
+			const jobs = (await adapter.findMany({
+				model: "scimProvisioningJob",
+				where: [{ field: "targetId", value: "App" }],
+				limit: 10,
+			})) as { targetId: string; nextAttemptAt: Date }[];
+			const frozen = jobs.filter((j) => j.targetId === "App");
+			expect(frozen).toHaveLength(3);
+			for (const j of frozen)
+				expect(new Date(j.nextAttemptAt).getTime()).toBeGreaterThan(
+					Date.now() + 10 * 60_000,
+				);
+		});
+
 		it("a timed ban is lifted when it runs out", async () => {
 			const h = await host();
 			const u = await h.user();

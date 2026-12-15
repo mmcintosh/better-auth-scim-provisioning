@@ -464,6 +464,21 @@ export function outbox(
 	const audit = auditLog(options.audit, adapter, log);
 	/** Targets in code: their audit events have no organization, whatever `organizationId` limits them to. */
 	const inCode = new Set(options.targets.map((t) => t.id));
+	/**
+	 * Targets in code whose ids differ only by case ("App", "app"): a case-insensitive collation
+	 * (MySQL's) matches one's targetId to the other's too, so what is written for one of them goes by
+	 * job id. A registry target's id never matches another's that way (see registry-endpoints).
+	 */
+	const caseTwins = new Set(
+		options.targets
+			.filter(
+				(t) =>
+					options.targets.filter(
+						(o) => o.id.toLowerCase() === t.id.toLowerCase(),
+					).length > 1,
+			)
+			.map((t) => t.id),
+	);
 	let credentialsCheckedAt = 0;
 	const baseDelayMs = options.retry?.baseDelayMs ?? 30_000;
 	const backoff = (attempts: number) =>
@@ -1987,6 +2002,7 @@ export function outbox(
 		const found = new Map<string, Job>();
 		const past: string[] = [];
 		for (let pass = 0; ; pass++) {
+			const asOf = new Date(Date.now() + 1);
 			const page = (await adapter.findMany({
 				model: JOB_MODEL,
 				// Not held: jobs another worker holds (or held when it died) mustn't use up the limit.
@@ -2000,11 +2016,7 @@ export function outbox(
 						operator: "ne" as const,
 					})),
 					{ field: "failed", value: false },
-					{
-						field: "nextAttemptAt",
-						value: new Date(Date.now() + 1),
-						operator: "lt",
-					},
+					{ field: "nextAttemptAt", value: asOf, operator: "lt" },
 					{ field: "lockedUntil", value: new Date(Date.now()), operator: "lt" },
 				],
 				sortBy: { field: "nextAttemptAt", direction: "asc" },
@@ -2018,19 +2030,18 @@ export function outbox(
 				const t = await source.get(id);
 				if (t && options.decommission && (await retiringOf(t)) === "frozen") {
 					paces.set(id, 0);
+					if (caseTwins.has(id)) continue;
 					setAside = true;
 					// Set aside as a delivery sets one aside (see run), all at once: left due, they'd fill
-					// every look of every run, and the jobs behind them would never be reached.
+					// every look of every run, and the jobs behind them would never be reached. Only those
+					// due when this look began: a decommission started since queues its step due now, and
+					// that must go.
 					await adapter.updateMany({
 						model: JOB_MODEL,
 						where: [
 							{ field: "targetId", value: id },
 							{ field: "failed", value: false },
-							{
-								field: "nextAttemptAt",
-								value: new Date(Date.now() + 1),
-								operator: "lt",
-							},
+							{ field: "nextAttemptAt", value: asOf, operator: "lt" },
 							{
 								field: "lockedUntil",
 								value: new Date(Date.now()),
@@ -2043,6 +2054,32 @@ export function outbox(
 					});
 				} else if (t?.maxRequestsPerMinute)
 					paces.set(id, Math.max(1, Math.floor(t.maxRequestsPerMinute / 2)));
+			}
+			// A frozen target with a case twin: the jobs of it this look saw, by id.
+			const twins = page
+				.filter((j) => paces.get(j.targetId) === 0 && caseTwins.has(j.targetId))
+				.map((j) => j.id);
+			for (let i = 0; i < twins.length; i += IN_BATCH) {
+				setAside = true;
+				await adapter.updateMany({
+					model: JOB_MODEL,
+					where: [
+						{
+							field: "id",
+							value: twins.slice(i, i + IN_BATCH),
+							operator: "in",
+						},
+						{ field: "nextAttemptAt", value: asOf, operator: "lt" },
+						{
+							field: "lockedUntil",
+							value: new Date(Date.now()),
+							operator: "lt",
+						},
+					],
+					update: {
+						nextAttemptAt: new Date(Date.now() + UNREADABLE_RETRY_MS),
+					},
+				});
 			}
 			const all = [...found.values()].sort(
 				(a, b) =>
