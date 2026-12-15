@@ -112,3 +112,39 @@ it("past more targets than a query can bind, a run looks past as many as it can"
 	await box.runDue(50);
 	expect(sent("live")).toBe(1);
 }, 30_000);
+
+it("a frozen backlog past as many targets as a query binds doesn't hold up every run", async () => {
+	// 91 frozen targets with a job due each, the last with 309 more, then a live one: a query binds
+	// 90 of them at most, and the last one's backlog filled every look after that.
+	const frozen = Array.from({ length: 91 }, (_, i) => `frozen${i}`);
+	const { box, queue, sent } = await setup(
+		[...frozen, "live"],
+		Object.fromEntries(frozen.map((id) => [id, { decommission: true }])),
+		{ decommission: true },
+	);
+	for (const id of frozen) await box.enqueue(id, `${id}-user`);
+	for (let i = 0; i < 309; i++) await box.enqueue("frozen90", `more-${i}`);
+	await new Promise((r) => setTimeout(r, 2));
+	await queue("live", 1);
+	await box.runDue(50);
+	expect(sent("live")).toBe(1);
+	expect(frozen.every((id) => sent(id) === 0)).toBe(true);
+}, 60_000);
+
+it("frozen backlogs that fill every look of one run don't fill the next", async () => {
+	// Five frozen targets with 200 jobs due each, more than a run of 50 looks at, then a live one.
+	const frozen = Array.from({ length: 5 }, (_, i) => `frozen${i}`);
+	const { box, queue, sent } = await setup(
+		[...frozen, "live"],
+		Object.fromEntries(frozen.map((id) => [id, { decommission: true }])),
+		{ decommission: true },
+	);
+	for (const id of frozen)
+		for (let i = 0; i < 200; i++) await box.enqueue(id, `${id}-${i}`);
+	await new Promise((r) => setTimeout(r, 2));
+	await queue("live", 1);
+	await box.runDue(50);
+	await box.runDue(50);
+	expect(sent("live")).toBe(1);
+	expect(frozen.every((id) => sent(id) === 0)).toBe(true);
+}, 60_000);

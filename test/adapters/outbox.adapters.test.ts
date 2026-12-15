@@ -987,7 +987,7 @@ describe.skipIf(!KIND || (!URL_ && KIND !== "d1"))(
 			]);
 		});
 
-		it("a run looks past a frozen target's backlog (ne), and a 429 holds the target's other jobs", async () => {
+		it("a run sets a frozen target's backlog aside (updateMany, lt), and a 429 holds the target's other jobs", async () => {
 			const h = await host({ decommission: true, targets: [] });
 			const [ada, bo] = [await h.user("Ada Lovelace"), await h.user("Bo Bell")];
 			const other = mockScim();
@@ -1018,6 +1018,16 @@ describe.skipIf(!KIND || (!URL_ && KIND !== "d1"))(
 			await box.enqueue("app2", ada.id);
 			expect(await box.runDue(50)).toMatchObject({ done: 1 });
 			expect(other.users.size).toBe(1);
+			const frozen = (await adapter.findMany({
+				model: "scimProvisioningJob",
+				where: [{ field: "targetId", value: "frozen" }],
+				limit: 500,
+			})) as { nextAttemptAt: Date }[];
+			expect(frozen).toHaveLength(210);
+			for (const j of frozen)
+				expect(new Date(j.nextAttemptAt).getTime()).toBeGreaterThan(
+					Date.now() + 10 * 60_000,
+				);
 			await box.enqueue("app2", bo.id);
 			await h.ctx.internalAdapter.updateUser(ada.id, { name: "Ada King" });
 			await box.enqueue("app2", ada.id);

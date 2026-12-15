@@ -1649,7 +1649,7 @@ export function outbox(
 		if (retiring === "frozen") {
 			// Marked for decommission in code, not started: nothing is sent, and nothing is lost. Looked
 			// at again every few minutes, so the jobs go once the mark is removed (or deactivate, once
-			// the decommission starts). A scheduled run leaves them out (runDue).
+			// the decommission starts). A scheduled run sets them all aside at once (dueJobs).
 			const row = isDecommission ? await decommissionOf(target.id) : null;
 			if (row && moved(row, target))
 				log.error(
@@ -1975,7 +1975,8 @@ export function outbox(
 	 * between the targets with jobs due (see fairShare): if some have most of what's due (a slow
 	 * app, a large organization just queued), the others' go too. A paced target
 	 * (maxRequestsPerMinute) takes about a minute's worth (two requests a job): more would only wait
-	 * their turn, holding up the run. A frozen one takes none. When what was looked at is full, it
+	 * their turn, holding up the run. A frozen one takes none, and its due jobs are set aside for
+	 * UNREADABLE_RETRY_MS, as a delivery sets one aside. When what was looked at is full, it
 	 * looks again past the targets that have more of it than they got, up to DUE_LOOKS times and past
 	 * PAST_MAX targets at most: their backlogs can't hold up the rest, nor leave the batch short.
 	 */
@@ -2010,13 +2011,37 @@ export function outbox(
 				limit: window,
 			})) as Job[];
 			for (const j of page) if (!past.includes(j.targetId)) found.set(j.id, j);
+			let setAside = false;
 			for (const id of new Set(page.map((j) => j.targetId))) {
 				if (looked.has(id)) continue;
 				looked.add(id);
 				const t = await source.get(id);
-				if (t && options.decommission && (await retiringOf(t)) === "frozen")
+				if (t && options.decommission && (await retiringOf(t)) === "frozen") {
 					paces.set(id, 0);
-				else if (t?.maxRequestsPerMinute)
+					setAside = true;
+					// Set aside as a delivery sets one aside (see run), all at once: left due, they'd fill
+					// every look of every run, and the jobs behind them would never be reached.
+					await adapter.updateMany({
+						model: JOB_MODEL,
+						where: [
+							{ field: "targetId", value: id },
+							{ field: "failed", value: false },
+							{
+								field: "nextAttemptAt",
+								value: new Date(Date.now() + 1),
+								operator: "lt",
+							},
+							{
+								field: "lockedUntil",
+								value: new Date(Date.now()),
+								operator: "lt",
+							},
+						],
+						update: {
+							nextAttemptAt: new Date(Date.now() + UNREADABLE_RETRY_MS),
+						},
+					});
+				} else if (t?.maxRequestsPerMinute)
 					paces.set(id, Math.max(1, Math.floor(t.maxRequestsPerMinute / 2)));
 			}
 			const all = [...found.values()].sort(
@@ -2041,14 +2066,20 @@ export function outbox(
 			for (const j of all)
 				queued.set(j.targetId, (queued.get(j.targetId) ?? 0) + 1);
 			// Targets that have more of what was seen than they got (their share, or pace, is used up):
-			// others' may be due past them.
+			// others' may be due past them. Not frozen ones: their jobs were set aside, so aren't due.
 			const full = [...queued]
-				.filter(([id, n]) => !past.includes(id) && n > (taken.get(id) ?? 0))
+				.filter(
+					([id, n]) =>
+						!past.includes(id) &&
+						paces.get(id) !== 0 &&
+						n > (taken.get(id) ?? 0),
+				)
 				.map(([id]) => id);
 			// As many as the query can bind, oldest first; the rest wait for a later look or run.
-			const room = PAST_MAX - past.length;
-			if (full.length === 0 || room <= 0) return due;
+			const room = Math.max(0, PAST_MAX - past.length);
 			past.push(...full.slice(0, room));
+			// Nothing more to look past, nor set aside: a look again would see the same jobs.
+			if ((full.length === 0 || room === 0) && !setAside) return due;
 		}
 	}
 

@@ -3,7 +3,7 @@
 Removing a target stops sending to it, and that's all: every account we made there stays active, and every group keeps its members, as when you remove an app from Okta or Entra. To take everyone off the app first, decommission it: every account we made there is deactivated and every group emptied (kept, so what the app ties to it, such as an AWS permission set or an Access policy, is still there if you change your mind). Nothing is deleted, whatever the target's `deprovision` says.
 
 1. **Turn on the option, and migrate.** `decommission: true` adds a table, `scimProvisioningDecommission`, which holds each decommission's progress: run your migration (`npx auth migrate`, or generate your ORM's schema) before deploying.
-2. **Mark the target, and deploy.** `decommission: true` on the target freezes it: nothing is sent to it from then on, and changes wait. Nothing is deactivated yet.
+2. **Mark the target, and deploy.** `decommission: true` on the target freezes it: nothing is sent to it from then on, and changes wait (looked at every 15 minutes, so they go within about 15 minutes of the mark being removed). Nothing is deactivated yet.
 3. **Start it,** with the number of accounts it will deactivate:
 
 ```ts
