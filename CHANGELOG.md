@@ -4,6 +4,10 @@ All notable changes to this project. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.8.4] - 2026-12-15
+
+Large backlogs at several apps, or at apps frozen for a decommission, no longer hold up the rest, and a decommission's preview stays within D1's query limit for targets with many groups.
+
 ### Fixed
 
 - **Large backlogs at two or more targets no longer hold up the rest.** A run gave each target up to half its batch, so two targets with large backlogs (two organizations' first syncs, two slow apps) filled every run between them, and a third target's jobs, a deactivation among them, waited until one backlog was nearly gone. A run now shares its batch evenly between the targets with jobs due. Looking further was decided by that half too: a run looked past two targets at most, never past many smaller backlogs whose jobs came in turn, and past a target that could have taken more, which could leave the batch short. It now looks past every target with more due than it got, up to four times. Alone, a target still fills the batch.
