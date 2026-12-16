@@ -10,7 +10,7 @@
   },
   "dependencies": {
     "better-auth": "^1.7.30",
-    "better-auth-scim-provisioning": "^1.8.2"
+    "better-auth-scim-provisioning": "^1.8.4"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261128.1",
