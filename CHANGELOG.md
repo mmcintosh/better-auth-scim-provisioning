@@ -4,6 +4,10 @@ All notable changes to this project. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Fixed
+
+- **The SBOM attached to each GitHub release lists what an install brings in.** It listed this repository's development dependencies too (over 400 packages, where an install brings in `zod`). The npm package itself isn't affected.
+
 ## [1.8.4] - 2026-12-15
 
 Large backlogs at several apps, or at apps frozen for a decommission, no longer hold up the rest, and a decommission's preview stays within D1's query limit for targets with many groups.
