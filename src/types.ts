@@ -89,7 +89,7 @@ export interface TargetOptions {
 	/** The SCIM user sent; default: userName = email, names split from `name`, one primary email. */
 	mapUser?: ((user: ProvisionedUser) => ScimUser) | undefined;
 	/**
-	 * The Enterprise User extension (RFC 7643 §4.3): employee number, cost center, organization,
+	 * The Enterprise User extension (RFC 7643 section 4.3): employee number, cost center, organization,
 	 * division, department and manager, read from fields of the user (Better Auth's
 	 * `user.additionalFields`). `true` reads fields of the same names, and the manager's user id
 	 * from `managerId`; or name the fields (`{ employeeNumber: "employeeId", manager: "reportsTo" }`),
@@ -355,10 +355,7 @@ export interface WebhookTarget extends TargetOptions {
 
 /** A target: an app that speaks SCIM, Google Workspace, Microsoft Entra ID, or a webhook. */
 export type Target =
-	| ScimTarget
-	| GoogleWorkspaceTarget
-	| EntraIdTarget
-	| WebhookTarget;
+	ScimTarget | GoogleWorkspaceTarget | EntraIdTarget | WebhookTarget;
 
 /** A delivery that gave up, or reached `retry.maxAttempts` (it's then retried every 6 hours). */
 export interface DeliveryFailure {
