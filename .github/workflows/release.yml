@@ -71,7 +71,10 @@ jobs:
       # The SBOM's root: the package's production dependencies only, from the pinned lockfile.
       - run: |
           mkdir sbom-root && cp package.json pnpm-lock.yaml sbom-root/
-          sfw pnpm --dir sbom-root install --prod --frozen-lockfile --ignore-scripts --config.node-linker=hoisted
+          # --ignore-workspace: with it, pnpm installs here and not in the repository's root. The lockfile
+          # goes before the scan, which would otherwise list every development dependency in it.
+          sfw pnpm --dir sbom-root install --ignore-workspace --prod --frozen-lockfile --ignore-scripts --config.node-linker=hoisted
+          rm sbom-root/pnpm-lock.yaml
       - uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
           path: sbom-root
@@ -80,6 +83,12 @@ jobs:
           output-file: out/better-auth-scim-provisioning-${{ steps.meta.outputs.version }}.cdx.json
           upload-artifact: false
           upload-release-assets: false
+      # The SBOM must list the runtime dependencies and no development ones.
+      - env: { SBOM: "out/better-auth-scim-provisioning-${{ steps.meta.outputs.version }}.cdx.json" }
+        run: |
+          jq -e --slurpfile p package.json '[.components[].name] as $n
+            | (($p[0].dependencies | keys) - $n == []) and all($p[0].devDependencies | keys[]; . as $d | $n | index($d) | not)' "$SBOM" \
+            || { echo "::error::the SBOM doesn't match package.json's runtime dependencies"; exit 1; }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: release, path: out/, retention-days: 30 }
 
