@@ -26,8 +26,8 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: 24, cache: pnpm }
       # Socket Firewall: blocks packages Socket has confirmed as malware before they download.
-      - uses: SocketDev/action@ba6de6cc0565af1f42295590380973573297e31f # v1.3.2
-        with: { mode: firewall-free }
+      - uses: SocketDev/action@9ba0dc64cc8718a5e775c1cbcad779f4788bf6a6 # v1.4.0
+        with: { mode: firewall-free, shims: "false" }
       - run: sfw pnpm install --frozen-lockfile
       - run: pnpm typecheck && pnpm lint && pnpm test && pnpm pack:check
       # What `npm install better-auth-scim-provisioning` brings in.
@@ -45,8 +45,8 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: 24, cache: pnpm, registry-url: "https://registry.npmjs.org" }
       # Socket Firewall: blocks packages Socket has confirmed as malware before they download.
-      - uses: SocketDev/action@ba6de6cc0565af1f42295590380973573297e31f # v1.3.2
-        with: { mode: firewall-free }
+      - uses: SocketDev/action@9ba0dc64cc8718a5e775c1cbcad779f4788bf6a6 # v1.4.0
+        with: { mode: firewall-free, shims: "false" }
       - run: sfw pnpm install --frozen-lockfile
       - id: meta
         env: { REF_NAME: "${{ github.ref_name }}", REF: "${{ github.ref }}" }
@@ -71,7 +71,7 @@ jobs:
       # The SBOM's root: the package's production dependencies only, from the pinned lockfile.
       - run: |
           mkdir sbom-root && cp package.json pnpm-lock.yaml sbom-root/
-          pnpm --dir sbom-root install --prod --frozen-lockfile --ignore-scripts --config.node-linker=hoisted
+          sfw pnpm --dir sbom-root install --prod --frozen-lockfile --ignore-scripts --config.node-linker=hoisted
       - uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
           path: sbom-root
@@ -104,8 +104,8 @@ jobs:
       # so a compromised GitHub account alone can't publish. `npm stage` needs npm >= 11.15.
       # npm >= 11.15 for `npm stage`, pinned by integrity in .github/npm-cli/package-lock.json.
       # Socket Firewall: blocks packages Socket has confirmed as malware before they download.
-      - uses: SocketDev/action@ba6de6cc0565af1f42295590380973573297e31f # v1.3.2
-        with: { mode: firewall-free }
+      - uses: SocketDev/action@9ba0dc64cc8718a5e775c1cbcad779f4788bf6a6 # v1.4.0
+        with: { mode: firewall-free, shims: "false" }
       - run: sfw npm ci --prefix .github/npm-cli --no-audit --no-fund && .github/npm-cli/node_modules/.bin/npm --version
       # Pre-releases (X.Y.Z-rc.N) go to the `next` dist-tag, so a plain install never gets one;
       # npm refuses a pre-release without an explicit tag anyway.
