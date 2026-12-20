@@ -71,7 +71,7 @@ jobs:
       # The SBOM's root: the package's production dependencies only, from the pinned lockfile.
       - run: |
           mkdir sbom-root && cp package.json pnpm-lock.yaml sbom-root/
-          pnpm --dir sbom-root install --prod --frozen-lockfile --ignore-scripts --config.node-linker=hoisted
+          sfw pnpm --dir sbom-root install --prod --frozen-lockfile --ignore-scripts --config.node-linker=hoisted
       - uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
           path: sbom-root
