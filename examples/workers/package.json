@@ -9,12 +9,12 @@
     "db:migrate:remote": "wrangler d1 migrations apply scim-example --remote"
   },
   "dependencies": {
-    "better-auth": "^1.7.30",
+    "better-auth": "^1.7.31",
     "better-auth-scim-provisioning": "^1.8.4"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^5.20261210.1",
-    "typescript": "^7.0.2",
-    "wrangler": "^4.173.1"
+    "@cloudflare/workers-types": "^5.20261217.1",
+    "typescript": "^7.1.2",
+    "wrangler": "^4.176.0"
   }
 }
