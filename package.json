@@ -70,7 +70,7 @@
     "drizzle-orm": "0.45.4",
     "esbuild": "^0.28.2",
     "fast-check": "^4.10.2",
-    "miniflare": "5.20261210.1",
+    "miniflare": "5.20261216.0",
     "mongodb": "^7.7.0",
     "mysql2": "^3.26.1",
     "pg": "^8.23.0",
